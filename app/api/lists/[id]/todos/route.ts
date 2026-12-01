@@ -29,7 +29,7 @@ export async function POST(req: Request, ctx: RouteContext) {
   }
 
   try {
-    const todo = addTodo(listId, data.title);
+    const todo = await addTodo(listId, data.title);
     return NextResponse.json(todo, { status: 201 });
   } catch (err) {
     if (isNotFound(err)) {

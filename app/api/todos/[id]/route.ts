@@ -33,7 +33,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
   }
 
   try {
-    const todo = setTodoDone(todoId, data.done);
+    const todo = await setTodoDone(todoId, data.done);
     return NextResponse.json(todo);
   } catch (err) {
     if (isNotFound(err)) {
@@ -51,7 +51,7 @@ export async function DELETE(_req: Request, ctx: RouteContext) {
   }
 
   try {
-    deleteTodo(todoId);
+    await deleteTodo(todoId);
     return new Response(null, { status: 204 });
   } catch (err) {
     if (isNotFound(err)) {

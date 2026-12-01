@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const id = createList({
+    const id = await createList({
       name: data.name,
       firstTodo:
         typeof data.firstTodo === "string" ? data.firstTodo : undefined,

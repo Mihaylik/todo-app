@@ -15,7 +15,7 @@ export async function DELETE(_req: Request, ctx: RouteContext) {
   );
 
   try {
-    deleteList(listId);
+    await deleteList(listId);
     return new Response(null, { status: 204 });
   } catch (err) {
     if (isNotFound(err)) {

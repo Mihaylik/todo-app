@@ -14,10 +14,10 @@ export default async function ListPage({ params }: PageProps) {
   const listId = Number(id);
   if (!Number.isInteger(listId)) notFound();
 
-  const list = getList(listId);
+  const list = await getList(listId);
   if (list === null) notFound();
 
-  const todos: TodoItemInput[] = getTodos(listId).map((t) => ({
+  const todos: TodoItemInput[] = (await getTodos(listId)).map((t) => ({
     id: t.id,
     title: t.title,
     done: t.done,

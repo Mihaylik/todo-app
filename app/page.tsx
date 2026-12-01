@@ -4,8 +4,8 @@ import { getLists } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default function IndexPage() {
-  const lists = getLists();
+export default async function IndexPage() {
+  const lists = await getLists();
   if (lists.length === 0) {
     redirect("/new");
   }
