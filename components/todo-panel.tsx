@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -20,17 +21,30 @@ interface Props {
   todos: TodoItemInput[];
 }
 
-const PENDING_ID = -1; // client-side placeholder for a todo being added
-
 export function TodoPanel({ listId, listName, todos }: Props) {
+  const router = useRouter();
+  // Seed from server props at mount; sync after every successful mutation +
+  // router.refresh() so sidebar counts, totals, and the panel all match
+  // SQLite without a manual hard-reload. Draft state is preserved.
   const [items, setItems] = useState<TodoItemInput[]>(todos);
+  useEffect(() => {
+    setItems(todos);
+  }, [todos]);
   const [draft, setDraft] = useState("");
-  const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
 
   const openCount = items.filter((t) => !t.done).length;
   const doneCount = items.length - openCount;
-  const pending = items.some((t) => t.id === PENDING_ID);
+  // A pending flag keeps the Add button disabled while a POST is in flight so
+  // we never double-add from rapid Enter presses.
+  const [pending, setPending] = useState(false);
+  const [justSavedTitle, setJustSavedTitle] = useState<string | null>(null);
   const canAdd = draft.trim().length > 0 && !pending;
+
+  // Tiny inline "Saved ✓" feedback so users see the auto-save is happening.
+  function flashSaved(title: string) {
+    setJustSavedTitle(title);
+    window.setTimeout(() => setJustSavedTitle(null), 1600);
+  }
 
   // ---------------------------------------------------------------- adding
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -38,7 +52,7 @@ export function TodoPanel({ listId, listName, todos }: Props) {
     const title = draft.trim();
     if (!title || pending) return;
 
-    setItems((prev) => [...prev, { id: PENDING_ID, title, done: false }]);
+    setPending(true);
     try {
       const res = await fetch(`/api/lists/${listId}/todos`, {
         method: "POST",
@@ -46,51 +60,40 @@ export function TodoPanel({ listId, listName, todos }: Props) {
         body: JSON.stringify({ title }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const created = (await res.json()) as TodoItemInput;
-
-      setItems((prev) => prev.map((t) => (t.id === PENDING_ID ? created : t)));
-      setDraft("");
+      setDraft(""); // draft clears; next keystroke/Enter starts the next todo
+      flashSaved(title); // subtle "Saved ✓" in header while it syncs
+      await router.refresh();
     } catch (err) {
       console.error(err);
-      setItems((prev) => prev.filter((t) => t.id !== PENDING_ID));
+    } finally {
+      setPending(false);
     }
   }
 
   // ---------------------------------------------------------------- toggling
-  async function handleToggle(item: TodoItemInput, done: boolean) {
-    if (!Number.isInteger(item.id)) return; // pending — nothing to toggle yet
+  async function handleToggle(id: number, title: string, done: boolean) {
     try {
-      const res = await fetch(`/api/todos/${item.id}`, {
+      const res = await fetch(`/api/todos/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ done }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setItems((prev) => prev.map((t) => (t.id === item.id ? { ...t, done } : t)));
+      router.refresh(); // sidebar open-count updates without manual reload
     } catch (err) {
       console.error(err);
     }
   }
 
   // ---------------------------------------------------------------- deleting
-  async function handleDelete(item: TodoItemInput) {
-    if (!window.confirm(`Delete "${item.title}"?`)) return;
-    const id = item.id === PENDING_ID ? PENDING_ID : item.id;
-    setBusyIds((prev) => new Set(prev).add(id));
+  async function handleDelete(id: number, title: string) {
+    if (!window.confirm(`Delete "${title}"?`)) return;
     try {
-      if (id !== PENDING_ID) {
-        const res = await fetch(`/api/todos/${id}`, { method: "DELETE" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      }
-      setItems((prev) => prev.filter((t) => t.id !== id));
+      const res = await fetch(`/api/todos/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      router.refresh();
     } catch (err) {
       console.error(err);
-    } finally {
-      setBusyIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
     }
   }
 
@@ -108,6 +111,13 @@ export function TodoPanel({ listId, listName, todos }: Props) {
             ? `${openCount === 1 ? "One item" : `${openCount} items`} open`
             : `All done${doneCount > 0 ? ` — ${doneCount} completed` : ""}. Add the next todo below.`}
         </p>
+        {justSavedTitle && (
+          <span
+            aria-live="polite"
+            className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-700"
+          >
+            Saved ✓
+          </span>)}
       </header>
 
       {/* todos list */}
@@ -123,9 +133,8 @@ export function TodoPanel({ listId, listName, todos }: Props) {
           <TodoRow
             key={t.id}
             item={t}
-            busy={busyIds.has(t.id)}
-            onToggle={(done) => handleToggle(t, done)}
-            onDelete={() => handleDelete(t)}
+            onToggle={(done: boolean) => handleToggle(t.id, t.title, done)}
+            onDelete={() => handleDelete(t.id, t.title)}
           />
         ))}
       </ul>
@@ -142,7 +151,7 @@ export function TodoPanel({ listId, listName, todos }: Props) {
         <Button type="submit" disabled={!canAdd}>
           {pending ? (
             <>
-              <Loader2 className="-ml-0.5 size-4 animate-spin" /> Adding…
+              <Loader2 className="-ml-0.5 size-4 animate-spin" /> Saving…
             </>
           ) : (
             <>
@@ -163,12 +172,11 @@ export function TodoPanel({ listId, listName, todos }: Props) {
 
 interface RowProps {
   item: TodoItemInput;
-  busy: boolean;
   onToggle: (done: boolean) => void;
   onDelete: () => void;
 }
 
-function TodoRow({ item, busy, onToggle, onDelete }: RowProps) {
+function TodoRow({ item, onToggle, onDelete }: RowProps) {
   return (
     <li className={cn(
       "group flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors hover:border-primary/25",
@@ -178,7 +186,6 @@ function TodoRow({ item, busy, onToggle, onDelete }: RowProps) {
       <Checkbox
         checked={item.done}
         onCheckedChange={(v) => onToggle(Boolean(v))}
-        disabled={busy || Boolean(item.id === PENDING_ID)}
         aria-label={`Mark ${item.title} as done`}
       />
 
@@ -194,11 +201,10 @@ function TodoRow({ item, busy, onToggle, onDelete }: RowProps) {
       <button
         type="button"
         aria-label={`Delete ${item.title}`}
-        disabled={busy}
         onClick={onDelete}
         className="shrink-0 opacity-70 transition hover:opacity-100 hover:text-destructive disabled:pointer-events-none"
       >
-        {busy ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}
+        <Trash2 size={18} />
       </button>
     </li>
   );
